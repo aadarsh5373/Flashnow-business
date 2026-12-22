@@ -1,0 +1,579 @@
+// FlashNow Business — PostgreSQL Prisma Schema
+// Designed to live alongside FlashNow Main App models (User, Product, BrandStore, Order, OrderItem, DarkStore)
+// or run independently when synced via HMAC-signed webhooks.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  SELLER
+  ADMIN
+  STORE_OWNER
+  STORE_MANAGER
+  STORE_STAFF
+  RIDER
+  TEAM_OPS
+  SUPER_ADMIN
+}
+
+enum CompanyRole {
+  OWNER
+  STORE_MANAGER
+  OPERATIONS
+  DISPATCH_STAFF
+  ACCOUNTS
+}
+
+enum StoreApprovalStatus {
+  PENDING_VERIFICATION
+  APPROVED
+  CHANGES_REQUESTED
+  REJECTED
+  SUSPENDED
+}
+
+enum StoreOrderStatus {
+  NEW
+  STORE_CONFIRMED
+  READY_FOR_PICKUP
+  REJECTED_BY_STORE
+  RIDER_ASSIGNED
+  RIDER_AT_STORE
+  PICKED_UP
+  HELD_WAIT_BATCH
+  OUT_FOR_DELIVERY
+  DOORSTEP_TRIAL
+  DELIVERED
+  RETURN_REQUESTED
+  RETURNED
+}
+
+enum VehicleType {
+  EV_BIKE
+  SCOOTER
+  CARGO_BIKE
+  VAN
+}
+
+enum KycStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum BatchStatus {
+  COLLECTING
+  OUT_FOR_DELIVERY
+  COMPLETED
+  CANCELLED
+}
+
+enum DispatchJobType {
+  DELIVERY
+  REVERSE_PICKUP
+}
+
+enum DispatchJobState {
+  QUEUED
+  ASSIGNED
+  AT_STORE
+  PICKED_UP
+  DELIVERING
+  COMPLETED
+  CANCELLED
+}
+
+enum InvoiceType {
+  TAX_INVOICE
+  CREDIT_NOTE
+  COMMISSION_INVOICE
+  DELIVERY_INVOICE
+}
+
+enum InvoiceIssuer {
+  STORE
+  FLASHNOW
+}
+
+enum LedgerEntryType {
+  SALE
+  RETURN
+  STORE_DISCOUNT
+  FLASHNOW_DISCOUNT
+  COMMISSION
+  COMMISSION_GST
+  DELIVERY_FEE
+  TCS_GST
+  TDS_INCOME_TAX
+  PAYOUT
+  REFUND
+  ADJUSTMENT
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum SupportTicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum RuleScope {
+  GLOBAL
+  ZONE
+  VEHICLE
+  STORE
+}
+
+enum DispatchAction {
+  WAIT_FOR_MORE
+  ASSIGN_PICKUP
+  DELIVER_NEARBY
+  GO_FOR_DELIVERY
+  OPS_OVERRIDE
+}
+
+enum SettlementStatus {
+  PENDING
+  PROCESSING
+  PAID
+}
+
+enum ReturnQcStatus {
+  PENDING
+  QC_PASSED
+  QC_FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  phone        String?  @unique
+  name         String
+  passwordHash String
+  role         UserRole @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  ownedStores  RetailStore[]
+  memberships  StoreMember[]
+  riderProfile RiderProfile?
+  ruleConfigs  DispatchRuleConfig[]
+  auditLogs    RuleAuditLog[]
+}
+
+enum BrandOwnershipType {
+  BRAND_OWNER
+  AUTHORIZED_RESELLER
+}
+
+enum BankAccountType {
+  CURRENT
+  LLP
+  SAVINGS
+}
+
+model RetailStore {
+  id                      String              @id @default(cuid())
+  brandStoreId            String?
+  ownerUserId             String
+  owner                   User                @relation(fields: [ownerUserId], references: [id])
+  companyName             String
+  legalName               String
+  gstNumber               String              @unique
+  panNumber               String
+  brandOwnership          BrandOwnershipType  @default(BRAND_OWNER)
+  trademarkOrNocRef       String?
+  authorizedSignatoryName String?
+  authorizedSignatoryRole String?
+  category                String
+  fssaiOrLicense          String?
+  storeCode               String              @unique
+  storeName               String
+  addressLine1            String
+  addressLine2            String?
+  landmark                String?
+  city                    String
+  state                   String
+  stateCode               String
+  pincode                 String
+  zoneId                  String              @default("BLR-CENTRAL")
+  latitude                Float
+  longitude               Float
+  contactPhone            String
+  pickupInstructions      String?
+  openTime                String              @default("09:00")
+  closeTime               String              @default("22:00")
+  avgPrepMinutes          Int                 @default(12)
+  defaultBagWeightKg      Float               @default(0.5)
+  tryAndBuyEnabled        Boolean             @default(true)
+  returnWindowDays        Int                 @default(7)
+  bankHolderName          String
+  bankName                String
+  bankAccountType         BankAccountType     @default(CURRENT)
+  bankAccountNumber       String
+  bankAccountMasked       String
+  bankIfsc                String
+  billingEmail            String
+  documentsJson           Json?
+  approvalStatus          StoreApprovalStatus @default(PENDING_VERIFICATION)
+  reviewNote              String?
+  reviewedAt              DateTime?
+  reviewedByUserId        String?
+  isOpen                  Boolean             @default(true)
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  members     StoreMember[]
+  orders      StoreOrder[]
+  invoices    Invoice[]
+  settlements SettlementPayout[]
+  ledger      LedgerEntry[]
+  tickets     SupportTicket[]
+
+  @@index([approvalStatus])
+  @@index([zoneId])
+}
+
+model StoreMember {
+  id          String      @id @default(cuid())
+  storeId     String
+  store       RetailStore @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyRole CompanyRole
+  isActive    Boolean     @default(true)
+  invitedAt   DateTime    @default(now())
+
+  @@unique([storeId, userId])
+}
+
+model StoreOrder {
+  id                    String           @id @default(cuid())
+  orderId               String
+  storeId               String
+  store                 RetailStore      @relation(fields: [storeId], references: [id])
+  orderNumber           String
+  status                StoreOrderStatus @default(NEW)
+  slotType              String           @default("standard")
+  subtotal              Decimal          @db.Decimal(12, 2)
+  discount              Decimal          @default(0) @db.Decimal(12, 2)
+  storeDiscount         Decimal          @default(0) @db.Decimal(12, 2)
+  flashnowDiscount      Decimal          @default(0) @db.Decimal(12, 2)
+  taxAmount             Decimal          @default(0) @db.Decimal(12, 2)
+  deliveryFee           Decimal          @default(0) @db.Decimal(12, 2)
+  total                 Decimal          @db.Decimal(12, 2)
+  totalWeightKg         Float
+  bagCount              Int              @default(1)
+  isCod                 Boolean          @default(false)
+  codAmount             Decimal          @default(0) @db.Decimal(12, 2)
+  tryAndBuy             Boolean          @default(false)
+  isFragile             Boolean          @default(false)
+  customerName          String
+  customerPhone         String
+  customerAddressLine1  String
+  customerAddressLine2  String?
+  customerCity          String
+  customerState         String
+  customerStateCode     String
+  customerPincode       String
+  customerLat           Float
+  customerLng           Float
+  deliveryNotes         String?
+  promisedEtaAt         DateTime
+  confirmedAt           DateTime?
+  readyAt               DateTime?
+  pickedUpAt            DateTime?
+  trialStartedAt        DateTime?
+  deliveredAt           DateTime?
+  rejectedAt            DateTime?
+  rejectionReason       String?
+  returnReason          String?
+  returnQcStatus        ReturnQcStatus?
+  returnRequestedAt     DateTime?
+  returnVerifiedAt      DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  items       StoreOrderItem[]
+  dispatchJob DispatchJob?
+  invoices    Invoice[]
+  ledger      LedgerEntry[]
+  tickets     SupportTicket[]
+
+  @@unique([orderId, storeId])
+  @@index([storeId, status])
+  @@index([orderId])
+  @@index([orderNumber])
+}
+
+model StoreOrderItem {
+  id           String     @id @default(cuid())
+  storeOrderId String
+  storeOrder   StoreOrder @relation(fields: [storeOrderId], references: [id], onDelete: Cascade)
+  orderItemId  String
+  productId    String
+  productName  String
+  sku          String
+  imageUrl     String?
+  quantity     Int
+  unitPrice    Decimal    @db.Decimal(12, 2)
+  size         String
+  color        String?
+  weightKg     Float
+  hsnCode      String     @default("6109")
+  gstRate      Decimal    @default(12) @db.Decimal(5, 2)
+  returnedQty  Int        @default(0)
+  currentStock Int        @default(25)
+  checkedOff   Boolean    @default(false)
+
+  @@unique([storeOrderId, orderItemId])
+}
+
+model Invoice {
+  id                 String        @id @default(cuid())
+  storeOrderId       String
+  storeOrder         StoreOrder    @relation(fields: [storeOrderId], references: [id])
+  storeId            String
+  store              RetailStore   @relation(fields: [storeId], references: [id])
+  invoiceNumber      String        @unique
+  type               InvoiceType   @default(TAX_INVOICE)
+  issuer             InvoiceIssuer @default(STORE)
+  taxableValue       Decimal       @db.Decimal(12, 2)
+  cgst               Decimal       @default(0) @db.Decimal(12, 2)
+  sgst               Decimal       @default(0) @db.Decimal(12, 2)
+  igst               Decimal       @default(0) @db.Decimal(12, 2)
+  deliveryFee        Decimal       @default(0) @db.Decimal(12, 2)
+  discount           Decimal       @default(0) @db.Decimal(12, 2)
+  storeDiscount      Decimal       @default(0) @db.Decimal(12, 2)
+  flashnowDiscount   Decimal       @default(0) @db.Decimal(12, 2)
+  total              Decimal       @db.Decimal(12, 2)
+  placeOfSupplyState String
+  parentInvoiceId    String?
+  issuedAt           DateTime      @default(now())
+  pdfUrl             String?
+
+  @@index([storeId, issuedAt])
+  @@index([storeOrderId, type])
+}
+
+model RiderProfile {
+  id                    String      @id @default(cuid())
+  userId                String      @unique
+  user                  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dob                   String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  panNumber             String?
+  aadhaarMasked         String?
+  drivingLicenseNo      String?
+  insurancePolicyNo     String?
+  vehicleType           VehicleType @default(EV_BIKE)
+  vehicleRegNo          String?
+  bankHolderName        String?
+  bankName              String?
+  bankAccountMasked     String?
+  bankIfsc              String?
+  kycDocumentsJson      Json?
+  kycReviewNote         String?
+  kycReviewedAt         DateTime?
+  kycReviewedByUserId   String?
+  zoneId                String      @default("BLR-CENTRAL")
+  maxWeightKgOverride   Float?
+  maxOrdersOverride     Int?
+  isOnline              Boolean     @default(false)
+  isOnBreak             Boolean     @default(false)
+  cashInHand            Float       @default(0)
+  currentLat            Float?
+  currentLng            Float?
+  headingDegrees        Float?
+  lastLocationAt        DateTime?
+  currentBatchId        String?
+  kycStatus             KycStatus   @default(PENDING)
+  totalEarnings         Float       @default(0)
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  batches      RiderBatch[]
+  dispatchJobs DispatchJob[]
+  decisions    DispatchDecisionLog[]
+}
+
+model RiderBatch {
+  id                  String      @id @default(cuid())
+  riderId             String
+  rider               RiderProfile @relation(fields: [riderId], references: [id])
+  status              BatchStatus @default(COLLECTING)
+  totalWeightKg       Float       @default(0)
+  orderCount          Int         @default(0)
+  bagCount            Int         @default(0)
+  lastOrderAssignedAt DateTime    @default(now())
+  releasedAt          DateTime?
+  releaseReasonCode   String?
+  releaseExplanation  String?
+  completedAt         DateTime?
+  createdAt           DateTime    @default(now())
+
+  jobs      DispatchJob[]
+  decisions DispatchDecisionLog[]
+}
+
+model DispatchJob {
+  id                       String           @id @default(cuid())
+  storeOrderId             String           @unique
+  storeOrder               StoreOrder       @relation(fields: [storeOrderId], references: [id], onDelete: Cascade)
+  batchId                  String?
+  batch                    RiderBatch?      @relation(fields: [batchId], references: [id])
+  riderId                  String?
+  rider                    RiderProfile?    @relation(fields: [riderId], references: [id])
+  jobType                  DispatchJobType  @default(DELIVERY)
+  state                    DispatchJobState @default(QUEUED)
+  pickupOtpHash            String
+  pickupOtpExpiresAt       DateTime
+  pickupOtpAttempts        Int              @default(0)
+  pickupVerifiedAt         DateTime?
+  deliveryOtpHash          String?
+  deliveryOtpExpiresAt     DateTime?
+  deliveryOtpAttempts      Int              @default(0)
+  deliveryVerifiedAt       DateTime?
+  pickupPhotoUrl           String?
+  deliveryPhotoUrl         String?
+  sequenceOrder            Int              @default(1)
+  customerLocationUnlocked Boolean          @default(false)
+  lockedUntil              DateTime?
+  distanceToStoreKm        Float?
+  distanceToCustomerKm     Float?
+  payoutAmount             Float            @default(55)
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+
+  @@index([riderId, state])
+  @@index([state])
+}
+
+model DispatchRuleConfig {
+  id              String    @id @default(cuid())
+  scope           RuleScope @default(GLOBAL)
+  scopeKey        String?
+  presetName      String    @default("Normal")
+  version         Int       @default(1)
+  isActive        Boolean   @default(true)
+  rulesJson       Json
+  updatedByUserId String
+  updatedBy       User      @relation(fields: [updatedByUserId], references: [id])
+  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+
+  @@index([scope, scopeKey, isActive])
+}
+
+model DispatchDecisionLog {
+  id           String         @id @default(cuid())
+  riderId      String?
+  rider        RiderProfile?  @relation(fields: [riderId], references: [id])
+  batchId      String?
+  batch        RiderBatch?    @relation(fields: [batchId], references: [id])
+  storeOrderId String?
+  action       DispatchAction
+  reasonCode   String
+  explanation  String
+  snapshotJson Json
+  createdAt    DateTime       @default(now())
+
+  @@index([riderId, createdAt])
+  @@index([createdAt])
+}
+
+model RuleAuditLog {
+  id          String    @id @default(cuid())
+  actorUserId String
+  actor       User      @relation(fields: [actorUserId], references: [id])
+  scope       RuleScope
+  scopeKey    String?
+  diffJson    Json
+  note        String?
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
+}
+
+model SettlementPayout {
+  id               String           @id @default(cuid())
+  storeId          String
+  store            RetailStore      @relation(fields: [storeId], references: [id])
+  periodStart      DateTime
+  periodEnd        DateTime
+  grossSales       Decimal          @db.Decimal(12, 2)
+  returnsTotal     Decimal          @default(0) @db.Decimal(12, 2)
+  storeDiscount    Decimal          @default(0) @db.Decimal(12, 2)
+  flashnowDiscount Decimal          @default(0) @db.Decimal(12, 2)
+  commission       Decimal          @db.Decimal(12, 2)
+  commissionGst    Decimal          @default(0) @db.Decimal(12, 2)
+  tcsGst           Decimal          @default(0) @db.Decimal(12, 2)
+  tds              Decimal          @db.Decimal(12, 2)
+  netPayable       Decimal          @db.Decimal(12, 2)
+  status           SettlementStatus @default(PENDING)
+  utrRef           String?
+  paidAt           DateTime?
+  createdAt        DateTime         @default(now())
+
+  @@index([storeId, periodStart])
+}
+
+model LedgerEntry {
+  id             String          @id @default(cuid())
+  idempotencyKey String          @unique
+  storeId        String
+  store          RetailStore     @relation(fields: [storeId], references: [id])
+  storeOrderId   String?
+  storeOrder     StoreOrder?     @relation(fields: [storeOrderId], references: [id])
+  orderItemId    String?
+  entryType      LedgerEntryType
+  direction      String          // "CREDIT" or "DEBIT" relative to store payable
+  amount         Decimal         @db.Decimal(12, 2)
+  currency       String          @default("INR")
+  referenceId    String?
+  note           String?
+  createdAt      DateTime        @default(now())
+
+  @@index([storeId, createdAt])
+  @@index([storeOrderId])
+  @@index([entryType, createdAt])
+}
+
+model SupportTicket {
+  id           String                @id @default(cuid())
+  ticketNumber String                @unique
+  storeId      String?
+  store        RetailStore?          @relation(fields: [storeId], references: [id])
+  storeOrderId String?
+  storeOrder   StoreOrder?           @relation(fields: [storeOrderId], references: [id])
+  orderNumber  String?
+  category     String                // "RETURN_DISPUTE" | "DAMAGED_ITEM" | "MISSING_OTP" | "DELAYED_RIDER" | "PAYOUT" | "OTHER"
+  priority     SupportTicketPriority @default(MEDIUM)
+  status       SupportTicketStatus   @default(OPEN)
+  subject      String
+  description  String
+  reportedBy   String
+  resolution   String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  resolvedAt   DateTime?
+
+  @@index([status, priority])
+  @@index([storeId])
+}

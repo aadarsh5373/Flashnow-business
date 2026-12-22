@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-fn-outer: var(--fn-outer);
+  --color-fn-container: var(--fn-container);
+  --color-fn-surface: var(--fn-surface);
+  --color-fn-elevated: var(--fn-elevated);
+  --color-fn-border: var(--fn-border);
+  --color-fn-ink: var(--fn-ink);
+  --color-fn-muted: var(--fn-muted);
+  --color-fn-accent: var(--fn-accent);
+  --color-fn-accent-ink: #FFFFFF;
+  --font-sans: "Plus Jakarta Sans", "Satoshi", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+:root {
+  --fn-outer: #F2F2F2;
+  --fn-container: #F9F9F9;
+  --fn-surface: #FFFFFF;
+  --fn-elevated: #F1F1F1;
+  --fn-border: #E5E5E5;
+  --fn-ink: #161616;
+  --fn-muted: #595959;
+  --fn-accent: #F01E44;
+}
+
+.dark {
+  --fn-outer: #0D0D0D;
+  --fn-container: #141414;
+  --fn-surface: #1A1A1A;
+  --fn-elevated: #242424;
+  --fn-border: #303030;
+  --fn-ink: #FFFFFF;
+  --fn-muted: #A3A3A3;
+  --fn-accent: #F01E44;
+}
+
+html,
+body {
+  background-color: var(--fn-outer);
+  color: var(--fn-ink);
+  font-family: "Plus Jakarta Sans", "Satoshi", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom sleek range slider for Team Ops thresholds */
+input[type="range"].fn-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--fn-elevated);
+  border: 1px solid var(--fn-border);
+  outline: none;
+}
+
+input[type="range"].fn-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--fn-ink);
+  border: 2px solid var(--fn-accent);
+  cursor: pointer;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+}
